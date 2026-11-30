@@ -2,7 +2,8 @@
 Stream a Lichess .pgn.zst file into sharded numpy arrays of (position, outcome) samples.
 
     pip install python-chess zstandard numpy
-    python extract.py lichess_db_standard_rated_2024-01.pgn.zst --out data --max-games 2000000
+    python extract.py --out data --max-games 2000000          # every .pgn.zst in data/source/
+    python extract.py data/source/lichess_db_standard_rated_2024-01.pgn.zst --out data   # one file
 
 Each sample is one board position sampled from a game, labelled with that game's final result.
 Splits are assigned per GAME (hash of the game id), so positions from one game never
@@ -24,6 +25,7 @@ import io
 import os
 import zlib
 from collections import deque
+from pathlib import Path
 
 import chess
 import chess.pgn
@@ -155,6 +157,29 @@ class ShardWriter:
             self.flush(s)
 
 
+DEFAULT_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "source")
+
+
+def resolve_sources(path):
+    """One .pgn/.pgn.zst file, or every such file in a folder, sorted by name (oldest month first)."""
+    p = Path(path).expanduser()
+    if p.is_dir():
+        files = sorted(f for f in p.iterdir() if f.is_file() and f.name.endswith((".pgn.zst", ".pgn")))
+        if not files:
+            raise SystemExit(f"no .pgn or .pgn.zst files in {p}")
+        return [f.resolve() for f in files]
+    if p.is_file():
+        return [p.resolve()]
+    raise SystemExit(f"{p} does not exist")
+
+
+def open_pgn(path, errors="replace"):
+    """Text stream over a .pgn or .pgn.zst file (decompressed on the fly)."""
+    raw = open(path, "rb")
+    binary = zstd.ZstdDecompressor(max_window_size=2**31).stream_reader(raw) if str(path).endswith(".zst") else raw
+    return io.TextIOWrapper(binary, encoding="utf-8", errors=errors)
+
+
 def split_of(h):
     code = zlib.crc32(h.get("Site", "").encode()) % 100
     return "train" if code < 90 else ("val" if code < 95 else "test"), code
@@ -162,7 +187,9 @@ def split_of(h):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("input")
+    p.add_argument("input", nargs="?", default=DEFAULT_SOURCE,
+                   help="a .pgn.zst file, or a folder of them (default: every file in data/source/, "
+                        "read in name order until --max-games games are kept)")
     p.add_argument("--out", default="data")
     p.add_argument("--max-games", type=int, default=1_000_000, help="accepted games to keep")
     p.add_argument("--positions-per-game", type=int, default=4)
@@ -179,6 +206,8 @@ def main():
     p.add_argument("--mistake-threshold", type=float, default=.10,
                    help="positive mistake if engine expected-score loss exceeds this value")
     a = p.parse_args()
+    a.sources = resolve_sources(a.input)
+    print("source files: " + ", ".join(f.name for f in a.sources), flush=True)
     if a.tasks == "all":
         from multitask_data import extract_multitask
         extract_multitask(a)
@@ -188,34 +217,36 @@ def main():
     Builder = make_builder(a)
     kept = seen = no_clock = 0
 
-    with open(a.input, "rb") as f:
-        reader = zstd.ZstdDecompressor(max_window_size=2**31).stream_reader(f)
-        text = io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
-        while kept < a.max_games:
-            game = chess.pgn.read_game(text, Visitor=Builder)
-            if game is None:
-                break
-            seen += 1
-            if seen % 100_000 == 0:
-                print(f"parsed {seen:,} games, kept {kept:,}", flush=True)
-            first = game.next()
-            if first is None:  # skipped by header filter (or empty)
-                continue
-            if first.clock() is None:  # no [%clk] comments: can't build time features
-                no_clock += 1
-                continue
-            h = game.headers
-            split, code = split_of(h)
-            rng = np.random.default_rng(code * 1_000_003 + seen)
-            elo = (int(h["WhiteElo"]), int(h["BlackElo"]))
-            tc = parse_tc(h)
-            y = RESULT[h["Result"]]
-            got = False
-            for bb, meta, clk, hist in sample_positions(
-                    game, a.positions_per_game, a.min_ply, a.history, tc[0], rng):
-                writer.add(split, bb=bb, meta=meta, elo=elo, clk=clk, tc=tc, hist=hist, y=y)
-                got = True
-            kept += got
+    for source in a.sources:
+        if kept >= a.max_games:
+            break
+        print(f"reading {source.name}", flush=True)
+        with open_pgn(source) as text:
+            while kept < a.max_games:
+                game = chess.pgn.read_game(text, Visitor=Builder)
+                if game is None:
+                    break
+                seen += 1
+                if seen % 100_000 == 0:
+                    print(f"parsed {seen:,} games, kept {kept:,}", flush=True)
+                first = game.next()
+                if first is None:  # skipped by header filter (or empty)
+                    continue
+                if first.clock() is None:  # no [%clk] comments: can't build time features
+                    no_clock += 1
+                    continue
+                h = game.headers
+                split, code = split_of(h)
+                rng = np.random.default_rng(code * 1_000_003 + seen)
+                elo = (int(h["WhiteElo"]), int(h["BlackElo"]))
+                tc = parse_tc(h)
+                y = RESULT[h["Result"]]
+                got = False
+                for bb, meta, clk, hist in sample_positions(
+                        game, a.positions_per_game, a.min_ply, a.history, tc[0], rng):
+                    writer.add(split, bb=bb, meta=meta, elo=elo, clk=clk, tc=tc, hist=hist, y=y)
+                    got = True
+                kept += got
 
     writer.close()
     print(f"done: parsed {seen:,} games, kept {kept:,} (skipped {no_clock:,} without clocks); "

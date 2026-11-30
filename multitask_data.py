@@ -22,7 +22,7 @@ import torch
 import zstandard as zstd
 
 from dataset import LichessPositions, parse_features
-from extract import RESULT, accept, bitboards, encode_meta, parse_tc, split_of
+from extract import RESULT, accept, bitboards, encode_meta, open_pgn, parse_tc, resolve_sources, split_of
 
 
 TASKS = ("outcome", "mistake", "moves", "time", "termination")
@@ -218,12 +218,13 @@ def extract_multitask(args):
     if nodes <= 0 or not np.isfinite(threshold) or not 0 <= threshold <= 1:
         raise ValueError("engine-nodes must be positive; mistake-threshold must be in [0,1]")
     engine_path = Path(shutil.which(str(engine_argument)) or str(engine_argument)).expanduser().resolve()
-    source = Path(args.input).expanduser().resolve()
-    if not source.is_file():
-        raise FileNotFoundError(f"Missing source PGN: {source}")
+    sources = getattr(args, "sources", None) or resolve_sources(args.input)
     started = datetime.now(timezone.utc)
-    print(f"Hashing source archive: {source}", flush=True)
-    source_hash, engine_hash = _sha256(source), _sha256(engine_path)
+    source_records = []
+    for source in sources:
+        print(f"Hashing source archive: {source}", flush=True)
+        source_records.append({"path": str(source), "sha256": _sha256(source), "bytes": source.stat().st_size})
+    engine_hash = _sha256(engine_path)
     identities, errors = set(), []
     builder = _builder(args, identities)
     counts, rejected = Counter(), Counter()
@@ -239,9 +240,11 @@ def extract_multitask(args):
             engine.configure(engine_config)
             engine_identity = dict(engine.id)
             writer = _Writer(args.out, args.shard_size, getattr(args, "overwrite", False))
-            with source.open("rb") as raw:
-                binary = zstd.ZstdDecompressor(max_window_size=2**31).stream_reader(raw) if str(source).endswith(".zst") else raw
-                with io.TextIOWrapper(binary, encoding="utf-8", errors="strict") as stream:
+            for source in sources:
+                if counts["kept_games"] >= args.max_games:
+                    break
+                print(f"Reading {source.name}", flush=True)
+                with open_pgn(source, errors="strict") as stream:
                     while counts["kept_games"] < args.max_games:
                         game = chess.pgn.read_game(stream, Visitor=builder)
                         if game is None:
@@ -338,7 +341,8 @@ def extract_multitask(args):
             manifest = {
                 "schema_version": 2, "tasks": list(TASKS),
                 "created_utc": datetime.now(timezone.utc).isoformat(), "started_utc": started.isoformat(),
-                "source": {"path": str(source), "sha256": source_hash, "bytes": source.stat().st_size},
+                **({"source": source_records[0]} if len(source_records) == 1 else {}),
+                "sources": source_records,
                 "class_order": ["white_win", "draw", "black_win"],
                 "termination_classes": list(TERMINATION_CLASSES),
                 "reference_loss_weights": REFERENCE_LOSS_WEIGHTS,

@@ -29,16 +29,21 @@ python -m pip install -r requirements.txt
 Lichess publishes one file per month. Start with an old month (small and quick); recent months are tens of GB. Check the site for available months.
 
 ```bash
-curl -L -C - -O https://database.lichess.org/standard/lichess_db_standard_rated_2026-08.pgn.zst
+mkdir -p data/source
+curl -L -C - -o data/source/lichess_db_standard_rated_2026-08.pgn.zst \
+  https://database.lichess.org/standard/lichess_db_standard_rated_2026-08.pgn.zst
 ```
 
-Do not decompress it. `extract.py` reads the `.zst` directly.
+Do not decompress it. `extract.py` reads the `.zst` directly. Put every month you download in `data/source/`.
 
 ## 3. Extract the dataset
 
 ```bash
-python extract.py lichess_db_standard_rated_2026-08.pgn.zst --out data --max-games 200000
+python extract.py --out data --max-games 200000                     # all files in data/source/
+python extract.py data/source/lichess_db_standard_rated_2026-08.pgn.zst --out data --max-games 200000   # one file
 ```
+
+With no file given, `extract.py` reads every `.pgn.zst` in `data/source/` in name order (oldest month first), and moves on to the next file until it has kept `--max-games` games. To use more data, download more months into `data/source/` and raise `--max-games`. You can also pass any other folder. This works the same with `--tasks all`.
 
 This writes `data/train/`, `data/val/`, and `data/test/` shards. Splits are assigned per game, so positions from one game never appear in two splits.
 
@@ -164,7 +169,7 @@ command -v stockfish
 Use the path printed by the second command for `--engine`, or use `--engine stockfish` when it is on your PATH. See the [Homebrew package](https://formulae.brew.sh/formula/stockfish). Without Homebrew, or on Windows/Linux, download and extract the executable for your platform from the [official Stockfish downloads](https://stockfishchess.org/download/), then pass its full path to `--engine`.
 
 ```bash
-python extract.py /path/to/games.pgn.zst --tasks all \
+python extract.py --tasks all \
   --out data_five --max-games 1000 --positions-per-game 2 \
   --engine /path/to/stockfish --engine-nodes 100000
 python train.py --data data_five --tasks all --features board+skill+time \
