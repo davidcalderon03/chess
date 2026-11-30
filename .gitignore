@@ -14,3 +14,4 @@ stockfish
 extract.log
 cache.db
 ablate.log
+loss_curve.svg

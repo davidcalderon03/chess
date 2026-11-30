@@ -75,3 +75,57 @@ Same results as above
 
 ## Default + Data Augmentation + 3rd layer + SGD Instead of Adam
 Same results as above
+
+
+## bot_baselines.py with the above model
+
+```
+python bot_baselines.py --data data_five --checkpoint checkpoints/Nov29.pt --out reports/baselines_material
+fit on 90,021 train positions, scored on 4,923 test positions
+Stockfish value available for 100.0% of test positions
+running checkpoints/Nov29.pt on the test positions ...
+
+                                       Outcome CCE             Mistake BCE  Remaining-length Huber     Thinking-time Huber         Termination CCE  Weighted total
+valid labels                                 4,923                   4,870                   4,923                   4,922                   4,923
+No information                              0.8480                  0.4447                  0.4329                  0.4209                  1.0013          1.3839
+Elo only                                    0.8351                  0.4444                  0.4314                  0.4163                  0.9950          1.3687
+Material only                               0.7935                  0.4298                  0.4188                  0.4173                  0.9980          1.3172
+Hand-built features                         0.7642                  0.4296                  0.4024                  0.3772                  0.9256          1.2664
+Stockfish (calibrated)                      0.7811                  0.4189                     ---                     ---                     ---             ---
+Stockfish + hand-built                      0.7320                  0.4108                  0.4019                  0.3726                  0.9254          1.2236
+Model                                       0.7698                  0.4089                  0.3790                  0.3531                  0.9352          1.2508
+(weights {'outcome': 1.0, 'mistake': 0.5, 'moves': 0.25, 'time': 0.25, 'termination': 0.1}; lower is better; '---' = baseline does not cover that task)
+
+Equal material: 2,153 positions (44%)
+                            Outcome CCE  Accuracy             Mistake BCE  Remaining-length Huber     Thinking-time Huber         Termination CCE
+No information                   0.8408     51.1%                  0.5622                  0.4188                  0.4170                  0.9735
+Elo only                         0.8330     50.4%                  0.5601                  0.4156                  0.4131                  0.9650
+Material only                    0.8231     50.5%                  0.5484                  0.3938                  0.4269                  0.9726
+Hand-built features              0.8062     53.8%                  0.5464                  0.3793                  0.3778                  0.9390
+Stockfish (calibrated)           0.8239     55.1%                  0.5619                     ---                     ---                     ---
+Stockfish + hand-built           0.7872     55.7%                  0.5463                  0.3790                  0.3752                  0.9389
+Model                            0.8085     52.9%                  0.5324                  0.3553                  0.3498                  0.9425
+
+Up 1-2 pawns: 1,611 positions (33%)
+                            Outcome CCE  Accuracy             Mistake BCE  Remaining-length Huber     Thinking-time Huber         Termination CCE
+No information                   0.8602     48.0%                  0.4408                  0.4233                  0.4186                  1.0244
+Elo only                         0.8476     50.1%                  0.4411                  0.4237                  0.4117                  1.0166
+Material only                    0.8154     57.4%                  0.4474                  0.4304                  0.4099                  1.0176
+Hand-built features              0.7738     61.4%                  0.4481                  0.4154                  0.3756                  0.9142
+Stockfish (calibrated)           0.8005     64.5%                  0.4014                     ---                     ---                     ---
+Stockfish + hand-built           0.7329     66.5%                  0.4094                  0.4145                  0.3718                  0.9142
+Model                            0.7950     57.4%                  0.4288                  0.3915                  0.3537                  0.9356
+
+Up 3+ (a piece or more): 1,159 positions (24%)
+                            Outcome CCE  Accuracy             Mistake BCE  Remaining-length Huber     Thinking-time Huber         Termination CCE
+No information                   0.8444     50.0%                  0.2353                  0.4726                  0.4315                  1.0210
+Elo only                         0.8217     55.6%                  0.2373                  0.4712                  0.4287                  1.0208
+Material only                    0.7082     70.5%                  0.1886                  0.4489                  0.4099                  1.0178
+Hand-built features              0.6727     70.8%                  0.1904                  0.4273                  0.3784                  0.9166
+Stockfish (calibrated)           0.6746     73.3%                  0.1817                     ---                     ---                     ---
+Stockfish + hand-built           0.6284     73.6%                  0.1649                  0.4270                  0.3691                  0.9161
+Model                            0.6631     71.0%                  0.1555                  0.4057                  0.3588                  0.9210
+
+saved reports/baselines_material/metrics.json, reports/baselines_material/metrics.csv, reports/baselines_material/table.tex
+saved reports/baselines_material/groups.csv, reports/baselines_material/groups_table.tex
+```

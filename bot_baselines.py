@@ -222,27 +222,92 @@ def fit_linear(x, z, l2=1e-4):
     return lambda x_new: np.column_stack([np.ones(len(x_new)), scale(x_new) if scale else x_new]) @ beta
 
 
-def score_task(task, x_train, x_eval, train, evals, norm):
-    """Fit one baseline for one task on train and return its evaluation loss (and the metric dict)."""
+def fit_predict(task, x_train, x_eval, train, norm):
+    """Fit one baseline for one task on train; return its predictions on x_eval:
+    class probabilities (N, 3) for outcome/termination, P(mistake) (N,), or the standardized
+    log1p target (N,) for moves/time."""
     y_tr, m_tr = labels_and_masks(train)
-    y_ev, m_ev = labels_and_masks(evals)
     if task in ("outcome", "termination"):
-        predict = fit_softmax(x_train[m_tr[task]], y_tr[task][m_tr[task]], 3)
-        p = predict(x_eval)
-        names = ["white_win", "draw", "black_win"] if task == "outcome" else ["checkmate", "time_forfeit", "other_normal"]
-        metric = categorical_metrics(p, np.where(m_ev[task], y_ev[task], 0), names, mask=m_ev[task])
-        return metric["categorical_cross_entropy"], metric
+        return fit_softmax(x_train[m_tr[task]], y_tr[task][m_tr[task]], 3)(x_eval)
     if task == "mistake":
-        predict = fit_softmax(x_train[m_tr[task]], y_tr[task][m_tr[task]], 2)
-        q = predict(x_eval)[:, 1]
-        metric = binary_metrics(q, np.where(m_ev[task], y_ev[task], 0), mask=m_ev[task])
-        return metric["binary_cross_entropy"], metric
+        return fit_softmax(x_train[m_tr[task]], y_tr[task][m_tr[task]], 2)(x_eval)[:, 1]
     mean, std = norm[task]["mean"], norm[task]["std"]
     z = (np.log1p(y_tr[task][m_tr[task]]) - mean) / std
-    predict = fit_linear(x_train[m_tr[task]], z)
-    metric = regression_metrics(predict(x_eval), np.where(m_ev[task], y_ev[task], 0), mean=mean, std=std,
-                                predictions_standardized=True, mask=m_ev[task])
-    return metric["huber_loss"], metric
+    return fit_linear(x_train[m_tr[task]], z)(x_eval)
+
+
+def task_loss(task, pred, evals, norm, subset=None):
+    """The evaluate.py loss of predictions on the valid labels (optionally within a subset)."""
+    y_ev, m_ev = labels_and_masks(evals)
+    mask = m_ev[task] if subset is None else m_ev[task] & subset
+    if not mask.any():
+        return None
+    labels = np.where(mask, y_ev[task], 0)
+    if task in ("outcome", "termination"):
+        names = ["white_win", "draw", "black_win"] if task == "outcome" else ["checkmate", "time_forfeit", "other_normal"]
+        return categorical_metrics(pred, labels, names, mask=mask)["categorical_cross_entropy"]
+    if task == "mistake":
+        return binary_metrics(pred, labels, mask=mask)["binary_cross_entropy"]
+    return regression_metrics(pred, labels, mean=norm[task]["mean"], std=norm[task]["std"],
+                              predictions_standardized=True, mask=mask)["huber_loss"]
+
+
+def outcome_accuracy(probs, evals, subset=None):
+    y = evals["y"].astype(int)
+    use = np.ones(len(y), bool) if subset is None else subset
+    return float((probs[use].argmax(1) == y[use]).mean()) if use.any() else None
+
+
+def material_balance(d):
+    """White material minus Black material (pawn 1, knight/bishop 3, rook 5, queen 9)."""
+    counts = np.unpackbits(np.ascontiguousarray(d["bb"]).view(np.uint8).reshape(len(d["y"]), 12, 8),
+                           axis=2).sum(2).astype(float)
+    return counts[:, :6] @ PIECE_VALUES - counts[:, 6:] @ PIECE_VALUES, counts @ np.r_[PIECE_VALUES, PIECE_VALUES]
+
+
+def material_features(d):
+    diff, total = material_balance(d)
+    side = np.where(d["meta"][:, 0] == 1, 1.0, -1.0)
+    return (np.column_stack([diff / 10, total / 78, side]),
+            np.column_stack([side * diff / 10, total / 78]))
+
+
+MATERIAL_GROUPS = (("equal", "Equal material"), ("small", "Up 1-2 pawns"), ("large", "Up 3+ (a piece or more)"))
+
+
+def material_groups(evals):
+    diff = np.abs(material_balance(evals)[0])
+    return {"equal": diff == 0, "small": (diff >= 1) & (diff <= 2), "large": diff >= 3}
+
+
+def model_predictions(checkpoint, data, split, evals, batch_size=1024):
+    """Per-position predictions of a five-task checkpoint, in the same format as fit_predict."""
+    from torch.utils.data import DataLoader
+    from model_io import load_checkpoint
+    from multitask_data import MultiTaskPositions
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, saved = load_checkpoint(checkpoint, device=device)
+    config = saved["inference_config"]
+    if config["model_type"] != "five_task":
+        raise ValueError(f"{checkpoint} is not a five-task checkpoint")
+    dataset = MultiTaskPositions(data, split, features=config["features"], history=config["history"])
+    if not np.array_equal(dataset.y, evals["y"]):
+        raise ValueError("checkpoint dataset rows do not line up with the baseline rows")
+    out = {t: [] for t in TASKS}
+    model.eval()
+    with torch.inference_mode():
+        for board, scalars, _, _ in DataLoader(dataset, batch_size=batch_size, shuffle=False):
+            o = model(board.to(device), scalars.to(device))
+            out["outcome"].append(torch.softmax(o["outcome"].float(), 1).cpu())
+            out["mistake"].append(torch.sigmoid(o["mistake"].float()).cpu())
+            out["moves"].append(o["moves"].float().cpu())
+            out["time"].append(o["time"].float().cpu())
+            out["termination"].append(torch.softmax(o["termination"].float(), 1).cpu())
+    preds = {t: torch.cat(v).double().numpy() for t, v in out.items()}
+    for t in ("outcome", "termination"):
+        preds[t] = preds[t] / preds[t].sum(1, keepdims=True)  # exact row sums for the metric checks
+    return preds, saved["normalization"]
 
 
 # ---------------------------------------------------------------- report
@@ -279,11 +344,50 @@ def write_outputs(rows, counts, out):
     print(f"\nsaved {out / 'metrics.json'}, {out / 'metrics.csv'}, {out / 'table.tex'}")
 
 
+def write_group_outputs(rows, sizes, out):
+    """groups.csv: every loss per material group; groups_table.tex: outcome loss and accuracy."""
+    out = Path(out)
+    with (out / "groups.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["group", "positions", "baseline", *TASKS, "outcome_accuracy"])
+        for g, _ in MATERIAL_GROUPS:
+            for r in rows:
+                if g in r.get("groups", {}):
+                    v = r["groups"][g]
+                    w.writerow([g, sizes[g], r["name"], *[v["losses"].get(t) for t in TASKS], v["accuracy"]])
+
+    shown = [r for r in rows if r.get("groups")]
+    best = {g: min((r["groups"][g]["losses"]["outcome"] for r in shown), default=None) for g, _ in MATERIAL_GROUPS}
+
+    def cell(r, g):
+        v = r["groups"][g]
+        loss, acc = f"{v['losses']['outcome']:.3f}", f"{100 * v['accuracy']:.1f}\\%"
+        if best[g] is not None and loss == f"{best[g]:.3f}":
+            loss = f"\\textbf{{{loss}}}"
+        return f"{loss} & {acc}"
+
+    lines = [r"\begin{tabular}{l" + "rr" * len(MATERIAL_GROUPS) + "}", r"  \toprule",
+             "  & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{{label} ({sizes[g]:,})}}"
+                                 for g, label in MATERIAL_GROUPS) + r" \\",
+             "  " + "".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(MATERIAL_GROUPS))),
+             "  Model" + " & CCE & Acc." * len(MATERIAL_GROUPS) + r" \\", r"  \midrule"]
+    for r in shown:
+        if r["name"] == "Model":
+            lines.append(r"  \midrule")
+        lines.append(f"  {r['label']} & " + " & ".join(cell(r, g) for g, _ in MATERIAL_GROUPS) + r" \\")
+    lines += [r"  \bottomrule", r"\end{tabular}"]
+    (out / "groups_table.tex").write_text("\n".join(lines) + "\n")
+    print(f"saved {out / 'groups.csv'}, {out / 'groups_table.tex'}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", default="data_five")
     p.add_argument("--split", choices=("val", "test"), default="test")
-    p.add_argument("--model-metrics", help="evaluate.py metrics.json to add as the 'Model' row")
+    p.add_argument("--checkpoint", help="five-task checkpoint to add as the 'Model' row, scored overall "
+                                        "and per material group (preferred over --model-metrics)")
+    p.add_argument("--model-metrics", help="evaluate.py metrics.json to add as the 'Model' row "
+                                           "(overall only; no per-group results)")
     p.add_argument("--maia2", choices=("rapid", "blitz"), help="add a Maia-2 row (needs the maia2 package)")
     p.add_argument("--maia2-dir", default="maia2_models", help="where Maia-2 weights are downloaded")
     p.add_argument("--maia2-train", type=int, default=20_000,
@@ -301,7 +405,8 @@ def main():
         return mover if task in ("mistake", "time") else white
 
     feats = {}
-    for name, fn in (("hand", hand_features), ("elo", elo_features), ("sf", stockfish_features)):
+    for name, fn in (("hand", hand_features), ("elo", elo_features), ("sf", stockfish_features),
+                     ("material", material_features)):
         feats[name] = (fn(train), fn(evals))
     sf_ok = stockfish_value(evals)[1]
     print(f"Stockfish value available for {sf_ok.mean():.1%} of {a.split} positions")
@@ -312,6 +417,7 @@ def main():
     empty = tuple((np.zeros((len(d["y"]), 0)),) * 2 for d in (train, evals))
     specs = [("No information", "No information", empty, TASKS),
              ("Elo only", "Elo only", feats["elo"], TASKS),
+             ("Material only", "Material only", feats["material"], TASKS),
              ("Hand-built features", "Hand-built features", feats["hand"], TASKS),
              ("Stockfish (calibrated)", "Stockfish, calibrated", feats["sf"], ("outcome", "mistake")),
              ("Stockfish + hand-built", "Stockfish + hand-built", combine("sf", "hand"), TASKS)]
@@ -328,23 +434,40 @@ def main():
         specs.append((f"Maia-2 {a.maia2} (calibrated)", f"Maia-2 ({a.maia2}), calibrated", maia,
                       ("outcome", "mistake"), train_sub))
 
+    groups = material_groups(evals)
+    sizes = {g: int(m.sum()) for g, m in groups.items()}
+
+    def weighted_total(losses):
+        return five_task_loss({t: {"n": counts[t], **({k: losses[t]} if losses[t] is not None else {})}
+                               for t, k in zip(TASKS, ("categorical_cross_entropy", "binary_cross_entropy",
+                                                       "huber_loss", "huber_loss",
+                                                       "categorical_cross_entropy"))})["total"]
+
+    def make_row(name, label, preds, norm_used):
+        """Overall and per-material-group losses for one set of predictions."""
+        row = {"name": name, "label": label,
+               "losses": {t: task_loss(t, preds[t], evals, norm_used) if t in preds else None for t in TASKS}}
+        row["total"] = weighted_total(row["losses"])
+        if "outcome" in preds:
+            row["outcome_accuracy"] = outcome_accuracy(preds["outcome"], evals)
+            row["groups"] = {g: {"losses": {t: task_loss(t, preds[t], evals, norm_used, m) if t in preds else None
+                                            for t in TASKS},
+                                 "accuracy": outcome_accuracy(preds["outcome"], evals, m)}
+                             for g, m in groups.items()}
+        return row
+
     rows = []
     for spec in specs:
         name, label, (xtr, xev), tasks = spec[:4]
         fit_on = spec[4] if len(spec) > 4 else train
-        losses = {}
-        for task in TASKS:
-            if task in tasks:
-                losses[task], _ = score_task(task, view(task, *xtr), view(task, *xev), fit_on, evals, norm)
-            else:
-                losses[task] = None
-        total = five_task_loss({t: {"n": counts[t], **({k: losses[t]} if losses[t] is not None else {})}
-                                for t, k in zip(TASKS, ("categorical_cross_entropy", "binary_cross_entropy",
-                                                        "huber_loss", "huber_loss",
-                                                        "categorical_cross_entropy"))})["total"]
-        rows.append({"name": name, "label": label, "losses": losses, "total": total})
+        preds = {task: fit_predict(task, view(task, *xtr), view(task, *xev), fit_on, norm) for task in tasks}
+        rows.append(make_row(name, label, preds, norm))
 
-    if a.model_metrics:
+    if a.checkpoint:
+        print(f"running {a.checkpoint} on the {a.split} positions ...")
+        preds, model_norm = model_predictions(a.checkpoint, a.data, a.split, evals)
+        rows.append(make_row("Model", "Our model", preds, model_norm))
+    elif a.model_metrics:
         m = json.loads(Path(a.model_metrics).read_text())
         if m.get("split") not in (None, a.split):
             print(f"warning: {a.model_metrics} is for the {m['split']} split, not {a.split}")
@@ -352,7 +475,7 @@ def main():
                      "total": m.get("total_loss")})
 
     print(f"\n{'':<26}" + "".join(f"{LOSS_NAMES[t]:>24}" for t in TASKS) + f"{'Weighted total':>16}")
-    print(f"{'valid labels':<26}" + "".join(f"{counts[t]:>24,}" for t in TASKS))
+    print(f"{'Valid Labels':<26}" + "".join(f"{counts[t]:>24,}" for t in TASKS))
     def fmt(v):
         return "---" if v is None else f"{v:.4f}"
 
@@ -360,7 +483,17 @@ def main():
         print(f"{r['name']:<26}" + "".join(f"{fmt(r['losses'][t]):>24}" for t in TASKS)
               + f"{fmt(r['total']):>16}")
     print(f"(weights {DEFAULT_WEIGHTS}; lower is better; '---' = baseline does not cover that task)")
+
+    for g, label in MATERIAL_GROUPS:
+        print(f"\n{label}: {sizes[g]:,} positions ({sizes[g] / len(evals['y']):.0%})")
+        print(f"{'':<26}{'Outcome CCE':>13}{'Accuracy':>10}" + "".join(f"{LOSS_NAMES[t]:>24}" for t in TASKS[1:]))
+        for r in rows:
+            if "groups" in r:
+                v = r["groups"][g]
+                print(f"{r['name']:<26}{fmt(v['losses']['outcome']):>13}{100 * v['accuracy']:>9.1f}%"
+                      + "".join(f"{fmt(v['losses'][t]):>24}" for t in TASKS[1:]))
     write_outputs(rows, counts, a.out)
+    write_group_outputs(rows, sizes, a.out)
 
 
 if __name__ == "__main__":
