@@ -181,7 +181,7 @@ python evaluate.py --checkpoint checkpoints/five_seed0.pt --data data_five \
 open reports/five_test/report.html      # macOS; on Linux use xdg-open
 ```
 
-Five-task extraction runs Stockfish on every sampled position in a single process, so it is slow: about 5 positions per second at `--engine-nodes 100000` (50,000 games × 2 positions took about 2.5 hours). It is all-or-nothing: interrupting it (including Ctrl+C) deletes every shard it has written, and there is no option to resume. Run long extractions detached, e.g. `nohup python extract.py ... > extract_five.log 2>&1 &`.
+Five-task extraction runs Stockfish on every sampled position to label mistakes, so it is slow. With one Stockfish process it does about 11 positions per second at `--engine-nodes 100000` (1,000,000 games × 2 positions took about 2 days). Add `--engine-workers N` to run N Stockfish processes in parallel, one per CPU core (e.g. 11 on a 12-core machine). The output is identical to a single-process run, just several times faster. It is all-or-nothing: interrupting it (including Ctrl+C) deletes every shard it has written, and there is no option to resume. Run long extractions detached, e.g. `nohup python extract.py ... > extract_five.log 2>&1 &`.
 
 The tasks are final outcome, next-move mistake, remaining plies, next-move seconds, and ending category. The objective is outcome categorical cross-entropy (CCE) + 0.50 × mistake binary cross-entropy (BCE) + 0.25 × length Huber + 0.25 × time Huber + 0.10 × ending CCE. Regression targets use training-only standardized `log1p` transforms; unavailable labels are masked. Ending categories are **checkmate / time forfeit / other normal ending**; PGN `Normal` does not reliably identify resignation.
 

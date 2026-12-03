@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import io
 import json
+import multiprocessing
 from pathlib import Path
 import shutil
 from urllib.parse import urlparse
@@ -141,6 +142,32 @@ def _mistake_label(engine, board, move, nodes, threshold, counters, examples):
     return result
 
 
+def _run_mistake_job(engine, job):
+    """One position's mistake label. The board is rebuilt from the game's start position and the
+    moves played, so the engine receives the same move history it would in a sequential run."""
+    start_fen, moves, move, nodes, threshold = job
+    board = chess.Board(start_fen)
+    for played in moves:
+        board.push_uci(played)
+    counters, examples = Counter(), []
+    labels = _mistake_label(engine, board, chess.Move.from_uci(move), nodes, threshold, counters, examples)
+    return labels, counters, examples
+
+
+_worker_engine = None
+
+
+def _start_worker_engine(engine_path, config):
+    """Pool initializer: one single-threaded Stockfish per worker process."""
+    global _worker_engine
+    _worker_engine = chess.engine.SimpleEngine.popen_uci(engine_path)
+    _worker_engine.configure(config)
+
+
+def _worker_mistake_job(job):
+    return _run_mistake_job(_worker_engine, job)
+
+
 class _Writer:
     TYPES = {
         "bb": np.uint64, "meta": np.uint8, "elo": np.int16, "clk": np.float32,
@@ -217,6 +244,9 @@ def extract_multitask(args):
     threshold = float(getattr(args, "mistake_threshold", .10))
     if nodes <= 0 or not np.isfinite(threshold) or not 0 <= threshold <= 1:
         raise ValueError("engine-nodes must be positive; mistake-threshold must be in [0,1]")
+    workers = int(getattr(args, "engine_workers", 1) or 1)
+    if workers < 1:
+        raise ValueError("--engine-workers must be at least 1")
     engine_path = Path(shutil.which(str(engine_argument)) or str(engine_argument)).expanduser().resolve()
     sources = getattr(args, "sources", None) or resolve_sources(args.input)
     started = datetime.now(timezone.utc)
@@ -231,7 +261,7 @@ def extract_multitask(args):
     positions = Counter({split: 0 for split in ("train", "val", "test")})
     games = Counter({split: 0 for split in positions})
     label_counts = {task: Counter() for task in TASKS}
-    writer = None
+    writer = pool = None
     try:
         with chess.engine.SimpleEngine.popen_uci(str(engine_path)) as engine:
             if "UCI_ShowWDL" not in engine.options or "stockfish" not in engine.id.get("name", "").lower():
@@ -240,6 +270,34 @@ def extract_multitask(args):
             engine.configure(engine_config)
             engine_identity = dict(engine.id)
             writer = _Writer(args.out, args.shard_size, getattr(args, "overwrite", False))
+            if workers > 1:
+                # "spawn" starts clean worker processes (forking one with a running engine thread is unsafe).
+                pool = multiprocessing.get_context("spawn").Pool(
+                    workers, initializer=_start_worker_engine, initargs=(str(engine_path), engine_config))
+                print(f"Running {workers} Stockfish processes in parallel", flush=True)
+            # Positions wait here until a batch is full; their mistake searches then run (in parallel
+            # with --engine-workers) and the finished samples are written in their original order.
+            pending, batch_size = [], 64 * workers
+
+            def flush_pending():
+                jobs = [item[-1] for item in pending]
+                results = (pool.map(_worker_mistake_job, jobs, chunksize=4) if pool is not None
+                           else [_run_mistake_job(engine, job) for job in jobs])
+                for (split_, sample, time_mask_, term_, term_mask_, _), (labels, deltas, examples) in zip(pending, results):
+                    sample.update(labels)
+                    counts.update(deltas)
+                    errors.extend(examples[:max(0, 10 - len(errors))])
+                    writer.add(split_, sample)
+                    for task, target, valid in (
+                        ("outcome", sample["y"], True), ("mistake", int(sample["mistake_y"]), sample["mistake_mask"]),
+                        ("moves", "observed", True), ("time", "observed", time_mask_),
+                        ("termination", term_, term_mask_),
+                    ):
+                        label_counts[task]["valid" if valid else "masked"] += 1
+                        if valid:
+                            label_counts[task][str(target)] += 1
+                pending.clear()
+
             for source in sources:
                 if counts["kept_games"] >= args.max_games:
                     break
@@ -285,6 +343,7 @@ def extract_multitask(args):
                         clocks, clock_valid = [0.0, 0.0], [False, False]
                         history = deque(maxlen=max(args.history, 1))
                         added = 0
+                        start_fen = board.fen()
                         for ply, node in enumerate(game_nodes):
                             if ply in chosen:
                                 if not all(clock_valid):
@@ -307,18 +366,13 @@ def extract_multitask(args):
                                         next_move_seconds=float(elapsed) if time_mask else 0.0,
                                         time_mask=time_mask, termination_y=term, termination_mask=term_mask,
                                     )
-                                    sample.update(_mistake_label(engine, board, node.move, nodes, threshold, counts, errors))
-                                    writer.add(split, sample)
+                                    job = (start_fen, [m.uci() for m in board.move_stack], node.move.uci(),
+                                           nodes, threshold)
+                                    pending.append((split, sample, time_mask, term, term_mask, job))
                                     positions[split] += 1
                                     added += 1
-                                    for task, target, valid in (
-                                        ("outcome", sample["y"], True), ("mistake", int(sample["mistake_y"]), sample["mistake_mask"]),
-                                        ("moves", "observed", True), ("time", "observed", time_mask),
-                                        ("termination", term, term_mask),
-                                    ):
-                                        label_counts[task]["valid" if valid else "masked"] += 1
-                                        if valid:
-                                            label_counts[task][str(target)] += 1
+                                    if len(pending) >= batch_size:
+                                        flush_pending()
                             if ply >= max(chosen):
                                 break
                             if args.history:
@@ -336,6 +390,7 @@ def extract_multitask(args):
                         if counts["kept_games"] and counts["kept_games"] % 100 == 0:
                             print(f"Kept {counts['kept_games']:,} games / {sum(positions.values()):,} positions; "
                                   f"parsed {counts['parsed_games']:,}", flush=True)
+            flush_pending()
             if not sum(positions.values()):
                 raise ValueError("No sampled positions had both current clocks observed and valid")
             manifest = {
@@ -361,7 +416,7 @@ def extract_multitask(args):
                              "history": args.history, "max_games": args.max_games,
                              "seed": "(CRC32(Site)%100)*1000003 + parsed_game_index", "split": "90/5/5 by CRC32(Site)%100"},
                 "engine": {"path": str(engine_path), "sha256": engine_hash, "id": engine_identity,
-                           "configuration": engine_config, "nodes_per_search": nodes,
+                           "configuration": engine_config, "nodes_per_search": nodes, "parallel_engines": workers,
                            "mistake_threshold": threshold, "negative_disagreement_tolerance": NEGATIVE_ENGINE_TOLERANCE,
                            "state_reset": "Unique game token / ucinewgame for each search", "native_wdl_only": True},
                 "counts": dict(counts), "rejected_games": dict(rejected),
@@ -378,6 +433,10 @@ def extract_multitask(args):
         if writer is not None:
             writer.cleanup()
         raise
+    finally:
+        if pool is not None:  # workers' engines see their input close and quit
+            pool.terminate()
+            pool.join()
     print(f"Saved five-task dataset: {sum(positions.values()):,} positions; manifest: {writer.manifest}", flush=True)
     return manifest
 

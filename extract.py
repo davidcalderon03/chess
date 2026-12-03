@@ -203,6 +203,9 @@ def main():
     p.add_argument("--engine", help="Stockfish executable, required for --tasks all")
     p.add_argument("--engine-nodes", type=int, default=100_000,
                    help="fixed search budget per engine analysis used for mistake labels")
+    p.add_argument("--engine-workers", type=int, default=1,
+                   help="Stockfish processes to run in parallel for --tasks all (e.g. number of CPU "
+                        "cores minus 1); the output is the same as with 1, just faster")
     p.add_argument("--mistake-threshold", type=float, default=.10,
                    help="positive mistake if engine expected-score loss exceeds this value")
     a = p.parse_args()
