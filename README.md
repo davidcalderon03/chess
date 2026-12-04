@@ -45,6 +45,8 @@ python extract.py data/source/lichess_db_standard_rated_2026-08.pgn.zst --out da
 
 With no file given, `extract.py` reads every `.pgn.zst` in `data/source/` in name order (oldest month first), and moves on to the next file until it has kept `--max-games` games. To use more data, download more months into `data/source/` and raise `--max-games`. You can also pass any other folder. This works the same with `--tasks all`.
 
+By default the first file supplies as many games as it can, so a big `--max-games` may come entirely from one month. Add `--equal-per-file` to take the same number of games from each file instead (`--max-games` divided by the number of files). If a file runs out before its share, the next file makes up the difference. The end of the run prints how many games came from each file; with `--tasks all` this is also saved in `manifest.json`.
+
 This writes `data/train/`, `data/val/`, and `data/test/` shards. Splits are assigned per game, so positions from one game never appear in two splits.
 
 Each sample stores the position, both ratings, both clocks (from the `[%clk]` comments), the time control, and the previous `--history` positions. Games without clock comments are skipped, so every feature set trains and tests on exactly the same positions. Shards made by older versions of `extract.py` lack these fields: re-run it before using `time` or `history`.

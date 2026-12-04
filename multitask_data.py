@@ -23,7 +23,8 @@ import torch
 import zstandard as zstd
 
 from dataset import LichessPositions, parse_features
-from extract import RESULT, accept, bitboards, encode_meta, open_pgn, parse_tc, resolve_sources, split_of
+from extract import (RESULT, accept, bitboards, encode_meta, file_targets, open_pgn, parse_tc,
+                     resolve_sources, split_of)
 
 
 TASKS = ("outcome", "mistake", "moves", "time", "termination")
@@ -298,12 +299,16 @@ def extract_multitask(args):
                             label_counts[task][str(target)] += 1
                 pending.clear()
 
-            for source in sources:
-                if counts["kept_games"] >= args.max_games:
-                    break
+            equal = bool(getattr(args, "equal_per_file", False))
+            targets = file_targets(args.max_games, len(sources), equal)
+            for record, source, target in zip(source_records, sources, targets):
+                record["kept_games"] = 0
+                if counts["kept_games"] >= target:
+                    continue
                 print(f"Reading {source.name}", flush=True)
+                kept_before = counts["kept_games"]
                 with open_pgn(source, errors="strict") as stream:
-                    while counts["kept_games"] < args.max_games:
+                    while counts["kept_games"] < target:
                         game = chess.pgn.read_game(stream, Visitor=builder)
                         if game is None:
                             break
@@ -390,7 +395,10 @@ def extract_multitask(args):
                         if counts["kept_games"] and counts["kept_games"] % 100 == 0:
                             print(f"Kept {counts['kept_games']:,} games / {sum(positions.values()):,} positions; "
                                   f"parsed {counts['parsed_games']:,}", flush=True)
+                record["kept_games"] = counts["kept_games"] - kept_before
             flush_pending()
+            print("Games kept per file: " + "; ".join(
+                f"{Path(r['path']).name}: {r['kept_games']:,}" for r in source_records), flush=True)
             if not sum(positions.values()):
                 raise ValueError("No sampled positions had both current clocks observed and valid")
             manifest = {
@@ -414,6 +422,7 @@ def extract_multitask(args):
                             "complete_error_free_pgn": True, "require_both_current_clocks_observed": True},
                 "sampling": {"positions_per_game": args.positions_per_game, "min_ply": args.min_ply,
                              "history": args.history, "max_games": args.max_games,
+                             "equal_per_file": equal,
                              "seed": "(CRC32(Site)%100)*1000003 + parsed_game_index", "split": "90/5/5 by CRC32(Site)%100"},
                 "engine": {"path": str(engine_path), "sha256": engine_hash, "id": engine_identity,
                            "configuration": engine_config, "nodes_per_search": nodes, "parallel_engines": workers,

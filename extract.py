@@ -173,6 +173,21 @@ def resolve_sources(path):
     raise SystemExit(f"{p} does not exist")
 
 
+def file_targets(max_games, n_files, equal):
+    """How many kept games there should be after each source file is read.
+    Default: just max_games (read files in order until done). equal: each file supplies
+    max_games / n_files (the first files take any remainder). The targets are running totals,
+    so if a file runs out before its share, the next file makes up the difference."""
+    if not equal:
+        return [max_games] * n_files
+    base, extra = divmod(max_games, n_files)
+    targets, total = [], 0
+    for i in range(n_files):
+        total += base + (1 if i < extra else 0)
+        targets.append(total)
+    return targets
+
+
 def open_pgn(path, errors="replace"):
     """Text stream over a .pgn or .pgn.zst file (decompressed on the fly)."""
     raw = open(path, "rb")
@@ -199,6 +214,9 @@ def main():
     p.add_argument("--history", type=int, default=8, help="previous positions stored per sample")
     p.add_argument("--shard-size", type=int, default=500_000)
     p.add_argument("--overwrite", action="store_true", help="delete existing shards in --out first")
+    p.add_argument("--equal-per-file", action="store_true",
+                   help="take max-games / number-of-files games from each source file, instead of "
+                        "reading the files in order until max-games is reached")
     p.add_argument("--tasks", choices=("outcome", "all"), default="outcome")
     p.add_argument("--engine", help="Stockfish executable, required for --tasks all")
     p.add_argument("--engine-nodes", type=int, default=100_000,
@@ -220,12 +238,14 @@ def main():
     Builder = make_builder(a)
     kept = seen = no_clock = 0
 
-    for source in a.sources:
-        if kept >= a.max_games:
-            break
+    per_file = []
+    for source, target in zip(a.sources, file_targets(a.max_games, len(a.sources), a.equal_per_file)):
+        if kept >= target:
+            continue
         print(f"reading {source.name}", flush=True)
+        kept_before = kept
         with open_pgn(source) as text:
-            while kept < a.max_games:
+            while kept < target:
                 game = chess.pgn.read_game(text, Visitor=Builder)
                 if game is None:
                     break
@@ -250,10 +270,12 @@ def main():
                     writer.add(split, bb=bb, meta=meta, elo=elo, clk=clk, tc=tc, hist=hist, y=y)
                     got = True
                 kept += got
+        per_file.append(f"{source.name}: {kept - kept_before:,}")
 
     writer.close()
     print(f"done: parsed {seen:,} games, kept {kept:,} (skipped {no_clock:,} without clocks); "
           f"shards: {writer.count}")
+    print("games kept per file: " + "; ".join(per_file))
 
 
 if __name__ == "__main__":
