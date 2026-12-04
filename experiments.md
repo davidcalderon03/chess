@@ -108,7 +108,8 @@ Model                            0.8085     52.9%                  0.5324       
 
 Up 1-2 pawns: 1,611 positions (33%)
                             Outcome CCE  Accuracy             Mistake BCE  Remaining-length Huber     Thinking-time Huber         Termination CCE
-No information                   0.8602     48.0%                  0.4408                  0.4233                  0.4186                  1.0244
+No information                   0.860## Default + Data Augmentation (with --augment flag)
+2     48.0%                  0.4408                  0.4233                  0.4186                  1.0244
 Elo only                         0.8476     50.1%                  0.4411                  0.4237                  0.4117                  1.0166
 Material only                    0.8154     57.4%                  0.4474                  0.4304                  0.4099                  1.0176
 Hand-built features              0.7738     61.4%                  0.4481                  0.4154                  0.3756                  0.9142
@@ -128,4 +129,51 @@ Model                            0.6631     71.0%                  0.1555       
 
 saved reports/baselines_material/metrics.json, reports/baselines_material/metrics.csv, reports/baselines_material/table.tex
 saved reports/baselines_material/groups.csv, reports/baselines_material/groups_table.tex
+```
+
+
+## 1M dataset (1 month) + Data Augmentation (with --augment flag)
+```
+python train.py --data data_five_large --tasks all --features board+skill+time --epochs 10 \
+    --save checkpoints/Dec02.pt --no-show --skip-test --augment
+Device: cuda | Parameters: 3,212,873 | Inputs: board+skill+time
+Positions: train 1,798,346, validation 99,687 | 3,513 batches/epoch
+Epoch   Train total   Val total   Train CCE   Val CCE   Val acc   Time
+  1/10       1.2922      1.2734      0.7895    0.7754    58.5%  120.5s  best
+  2/10       1.2411      1.2204      0.7604    0.7489    61.0%  117.5s  best
+  3/10       1.2170      1.3430      0.7453    0.8095    57.1%  120.0s
+  4/10       1.2013      1.1879      0.7346    0.7276    62.7%  115.9s  best
+  5/10       1.1896      1.1876      0.7270    0.7287    62.2%  116.0s
+  6/10       1.1803      1.1748      0.7213    0.7189    63.5%  119.2s  best
+  7/10       1.1722      1.1676      0.7164    0.7162    63.6%  121.9s  best
+  8/10       1.1641      1.1612      0.7116    0.7131    64.2%  120.9s  best
+  9/10       1.1573      1.1574      0.7075    0.7110    64.3%  114.3s  best
+ 10/10       1.1536      1.1556      0.7053    0.7102    64.4%  114.1s  best
+Finished 10 epochs, 35,130 batches. Best: epoch 10 (validation outcome CCE 0.7102).
+Checkpoint: checkpoints/Dec02.pt
+History: checkpoints/Dec02.pt.history.json
+Curves: loss_curve.png
+```
+
+## 2M dataset (4 months, 500k per month) + Data Augmentation (with --augment flag)
+```
+❯ python train.py --data data_five_large_2 --tasks all --features board+skill+time --epochs 10 \
+    --save checkpoints/Dec03.pt --no-show --skip-test --augment
+Device: cuda | Parameters: 3,212,873 | Inputs: board+skill+time
+Positions: train 3,597,812, validation 200,118 | 7,027 batches/epoch
+Epoch   Train total   Val total   Train CCE   Val CCE   Val acc   Time
+  1/10       1.2709      1.2364      0.7756    0.7566    59.9%  201.6s  best
+  2/10       1.2170      1.2026      0.7441    0.7353    61.6%  200.9s  best
+  3/10       1.1958      1.1847      0.7297    0.7237    62.8%  200.8s  best
+  4/10       1.1826      1.1714      0.7212    0.7164    63.6%  201.1s  best
+  5/10       1.1731      1.1903      0.7157    0.7196    63.5%  201.1s
+  6/10       1.1649      1.1606      0.7112    0.7097    64.2%  201.1s  best
+  7/10       1.1572      1.1563      0.7069    0.7079    64.4%  201.2s  best
+  8/10       1.1500      1.1497      0.7029    0.7044    64.7%  201.1s  best
+  9/10       1.1442      1.1449      0.6996    0.7024    64.8%  201.1s  best
+ 10/10       1.1410      1.1440      0.6978    0.7020    64.9%  201.2s  best
+Finished 10 epochs, 70,270 batches. Best: epoch 10 (validation outcome CCE 0.7020).
+Checkpoint: checkpoints/Dec03.pt
+History: checkpoints/Dec03.pt.history.json
+Curves: loss_curve.png
 ```
