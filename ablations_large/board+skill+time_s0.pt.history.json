@@ -1,0 +1,776 @@
+{
+  "model_type": "five_task",
+  "args": {
+    "config": null,
+    "print_config": false,
+    "data": "data_five_large_2",
+    "features": "board+skill+time",
+    "history": 8,
+    "use_elo": false,
+    "epochs": 10,
+    "batch_size": 512,
+    "lr": 0.002,
+    "channels": 128,
+    "blocks": 6,
+    "convs_per_block": 3,
+    "kernel_size": 3,
+    "dropout": 0.2,
+    "weight_decay": 0.0001,
+    "optimizer": "adamw",
+    "momentum": 0.9,
+    "workers": 4,
+    "seed": 0,
+    "save": "ablations_large/board+skill+time_s0.pt",
+    "plot": "ablations_large/board+skill+time_s0_loss.png",
+    "no_show": true,
+    "tasks": "all",
+    "device": "auto",
+    "task_weights": [
+      1.0,
+      0.5,
+      0.25,
+      0.25,
+      0.1
+    ],
+    "huber_delta": 1.0,
+    "select_by": "outcome",
+    "skip_test": false,
+    "quiet": false,
+    "augment": true,
+    "config_sha256": null
+  },
+  "device": "cuda",
+  "torch_version": "2.10.0",
+  "parameters": 3212873,
+  "normalization": {
+    "moves": {
+      "mean": 3.162284826855309,
+      "std": 0.8763324272319261,
+      "median": 26.0,
+      "n_valid": 3597812,
+      "std_guarded": false,
+      "transform": "log1p"
+    },
+    "time": {
+      "mean": 1.584094892990386,
+      "std": 0.8486334860536188,
+      "median": 3.0,
+      "n_valid": 3597221,
+      "std_guarded": false,
+      "transform": "log1p"
+    }
+  },
+  "loss_config": {
+    "weights": {
+      "outcome": 1.0,
+      "mistake": 0.5,
+      "moves": 0.25,
+      "time": 0.25,
+      "termination": 0.1
+    },
+    "huber_delta": 1.0,
+    "reduction": "each task mean over its own valid labels"
+  },
+  "training_history": [
+    {
+      "epoch": 1,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7756013442867196,
+          "mistake": 0.4238836201921551,
+          "moves": 0.3885864142283981,
+          "time": 0.36336493843018347,
+          "termination": 0.9534238491915344
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.270873377466596,
+        "outcome_accuracy": 0.5798471404286828,
+        "outcome_support": {
+          "white_win": 1720538,
+          "draw": 155283,
+          "black_win": 1721991
+        },
+        "outcome_recall": {
+          "white_win": 0.6073826907630056,
+          "draw": 0.018231229432713176,
+          "black_win": 0.6029793419361658
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.756578944843803,
+          "mistake": 0.41930768252936146,
+          "moves": 0.3859313613290779,
+          "time": 0.3282401980408698,
+          "termination": 0.9157768130906464
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.2363533572600351,
+        "outcome_accuracy": 0.5994163443568294,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.7616482192224732,
+          "draw": 0.028105482303955587,
+          "black_win": 0.4799132901221919
+        }
+      },
+      "selection_value": 0.756578944843803,
+      "seconds": 239.6431178119965
+    },
+    {
+      "epoch": 2,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7440520819680195,
+          "mistake": 0.41274461777678995,
+          "moves": 0.3770843509044331,
+          "time": 0.32401569040124567,
+          "termination": 0.9126118358897168
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.216960584771806,
+        "outcome_accuracy": 0.611584207290431,
+        "outcome_support": {
+          "white_win": 1722663,
+          "draw": 155283,
+          "black_win": 1719866
+        },
+        "outcome_recall": {
+          "white_win": 0.638538123823406,
+          "draw": 0.03407327266989947,
+          "black_win": 0.6367286753735465
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7353187702843922,
+          "mistake": 0.4086225667042049,
+          "moves": 0.3739515325740004,
+          "time": 0.3171129663938813,
+          "termination": 0.902293111071726
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.2026254894856376,
+        "outcome_accuracy": 0.6155468273718506,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.5647652128122816,
+          "draw": 0.057714550080962296,
+          "black_win": 0.7216440365389386
+        }
+      },
+      "selection_value": 0.7353187702843922,
+      "seconds": 241.8903835369274
+    },
+    {
+      "epoch": 3,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7296844048557041,
+          "mistake": 0.40670477622706663,
+          "moves": 0.3726363456223472,
+          "time": 0.3176856263370479,
+          "termination": 0.902309670432285
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1958482530023147,
+        "outcome_accuracy": 0.6244878831912285,
+        "outcome_support": {
+          "white_win": 1719241,
+          "draw": 155283,
+          "black_win": 1723288
+        },
+        "outcome_recall": {
+          "white_win": 0.6467510953961662,
+          "draw": 0.04697874203872929,
+          "black_win": 0.6543154713547591
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7237106268167803,
+          "mistake": 0.4027599708670121,
+          "moves": 0.36959191630673877,
+          "time": 0.3106864114311762,
+          "termination": 0.8950791419666944
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1846681083814345,
+        "outcome_accuracy": 0.627639692581377,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.5768463478111171,
+          "draw": 0.03724265556326625,
+          "black_win": 0.7367859107233372
+        }
+      },
+      "selection_value": 0.7237106268167803,
+      "seconds": 242.04526469903067
+    },
+    {
+      "epoch": 4,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7211661083733317,
+          "mistake": 0.4011173108506589,
+          "moves": 0.369868807998084,
+          "time": 0.3141801437361691,
+          "termination": 0.8983910170284506
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1825761034350695,
+        "outcome_accuracy": 0.6323101373834986,
+        "outcome_support": {
+          "white_win": 1720865,
+          "draw": 155283,
+          "black_win": 1721664
+        },
+        "outcome_recall": {
+          "white_win": 0.6589011921330261,
+          "draw": 0.05667072377530058,
+          "black_win": 0.657650389390729
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7164226031590293,
+          "mistake": 0.39499278562192297,
+          "moves": 0.36710109996859275,
+          "time": 0.30653840457729925,
+          "termination": 0.8910501543161619
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1714338875380799,
+        "outcome_accuracy": 0.6357299193475849,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.7867927776483813,
+          "draw": 0.0399028452463567,
+          "black_win": 0.5304077736915328
+        }
+      },
+      "selection_value": 0.7164226031590293,
+      "seconds": 246.14643696602434
+    },
+    {
+      "epoch": 5,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7157449190220377,
+          "mistake": 0.3960021524789438,
+          "moves": 0.36774017052121777,
+          "time": 0.311079849368288,
+          "termination": 0.8961673590123522
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1730677361351214,
+        "outcome_accuracy": 0.6372017214907283,
+        "outcome_support": {
+          "white_win": 1721830,
+          "draw": 155283,
+          "black_win": 1720699
+        },
+        "outcome_recall": {
+          "white_win": 0.6635068502697711,
+          "draw": 0.06382540265193228,
+          "black_win": 0.6626231548922851
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7196086682041561,
+          "mistake": 0.4266993918054412,
+          "moves": 0.3657923706655415,
+          "time": 0.3068928749853174,
+          "termination": 0.8920246830824977
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1903321438278414,
+        "outcome_accuracy": 0.6345106387231534,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.8160892768534365,
+          "draw": 0.06546379828822577,
+          "black_win": 0.4941923794527787
+        }
+      },
+      "selection_value": 0.7196086682041561,
+      "seconds": 236.88892576098442
+    },
+    {
+      "epoch": 6,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7111948908353513,
+          "mistake": 0.39136221058502874,
+          "moves": 0.36598869672937306,
+          "time": 0.30824295195214896,
+          "termination": 0.8947028276352412
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1649041910617703,
+        "outcome_accuracy": 0.6410610115258941,
+        "outcome_support": {
+          "white_win": 1719847,
+          "draw": 155283,
+          "black_win": 1722682
+        },
+        "outcome_recall": {
+          "white_win": 0.665789456852848,
+          "draw": 0.06938943734987088,
+          "black_win": 0.6679038847564437
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7096554946347324,
+          "mistake": 0.3911049228546929,
+          "moves": 0.36390115287755487,
+          "time": 0.30184364865795277,
+          "termination": 0.8894266010535244
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1605868165513082,
+        "outcome_accuracy": 0.6417463696419112,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.725202280529423,
+          "draw": 0.08813324080499653,
+          "black_win": 0.6044886382019564
+        }
+      },
+      "selection_value": 0.7096554946347324,
+      "seconds": 236.33317051292397
+    },
+    {
+      "epoch": 7,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7068962062493946,
+          "mistake": 0.3869480418211234,
+          "moves": 0.364398054038772,
+          "time": 0.3057564200249142,
+          "termination": 0.8928048980863038
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1571893354845082,
+        "outcome_accuracy": 0.6443738583338985,
+        "outcome_support": {
+          "white_win": 1720384,
+          "draw": 155283,
+          "black_win": 1722145
+        },
+        "outcome_recall": {
+          "white_win": 0.669092481678509,
+          "draw": 0.07345298583875891,
+          "black_win": 0.671159513281402
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7079250378733514,
+          "mistake": 0.38821572364623264,
+          "moves": 0.36243325816904587,
+          "time": 0.2996552398718646,
+          "termination": 0.8873775603614923
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1562927802428447,
+        "outcome_accuracy": 0.6440450134420692,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.7882712736331507,
+          "draw": 0.06731436502428868,
+          "black_win": 0.5442231161631957
+        }
+      },
+      "selection_value": 0.7079250378733514,
+      "seconds": 209.60625562490895
+    },
+    {
+      "epoch": 8,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.7028710516487328,
+          "mistake": 0.3826329742069531,
+          "moves": 0.3631234353008775,
+          "time": 0.303578430391004,
+          "termination": 0.8912646442334426
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.149989469598524,
+        "outcome_accuracy": 0.6477773157685838,
+        "outcome_support": {
+          "white_win": 1721420,
+          "draw": 155283,
+          "black_win": 1721109
+        },
+        "outcome_recall": {
+          "white_win": 0.674113232099081,
+          "draw": 0.07891398285710606,
+          "black_win": 0.6727609930573833
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7044126212219818,
+          "mistake": 0.38386454478467064,
+          "moves": 0.3615241425692339,
+          "time": 0.29755689296451115,
+          "termination": 0.8860616335389039
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1497213158516437,
+        "outcome_accuracy": 0.6465135570013691,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.6720574385563398,
+          "draw": 0.06025907934304881,
+          "black_win": 0.6739751733658316
+        }
+      },
+      "selection_value": 0.7044126212219818,
+      "seconds": 201.7232667291537
+    },
+    {
+      "epoch": 9,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.6996379026579479,
+          "mistake": 0.37895684297122556,
+          "moves": 0.36208856663735056,
+          "time": 0.3019717254490466,
+          "termination": 0.8902212865026703
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.144153525815427,
+        "outcome_accuracy": 0.650567066872866,
+        "outcome_support": {
+          "white_win": 1720561,
+          "draw": 155283,
+          "black_win": 1721968
+        },
+        "outcome_recall": {
+          "white_win": 0.6764694771065949,
+          "draw": 0.08186987629038595,
+          "black_win": 0.6759695882850321
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7024082569350242,
+          "mistake": 0.37916908971090063,
+          "moves": 0.3609129711850812,
+          "time": 0.29666153709791593,
+          "termination": 0.8855434298940646
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1449407718506301,
+        "outcome_accuracy": 0.6481975634375718,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.7104375740513827,
+          "draw": 0.078764746703678,
+          "black_win": 0.6350096524055521
+        }
+      },
+      "selection_value": 0.7024082569350242,
+      "seconds": 201.6688410670031
+    },
+    {
+      "epoch": 10,
+      "train": {
+        "positions": 3597812,
+        "losses": {
+          "outcome": 0.6978144916905892,
+          "mistake": 0.376910473442259,
+          "moves": 0.36164552379033504,
+          "time": 0.30126839260015176,
+          "termination": 0.8897152007047393
+        },
+        "counts": {
+          "outcome": 3597812,
+          "mistake": 3554890,
+          "moves": 3597812,
+          "time": 3597221,
+          "termination": 3597812
+        },
+        "weighted_total": 1.1409697275798143,
+        "outcome_accuracy": 0.6518878696274291,
+        "outcome_support": {
+          "white_win": 1721210,
+          "draw": 155283,
+          "black_win": 1721319
+        },
+        "outcome_recall": {
+          "white_win": 0.6790507840414592,
+          "draw": 0.08387911104241932,
+          "black_win": 0.6759676736270267
+        }
+      },
+      "val": {
+        "positions": 200118,
+        "losses": {
+          "outcome": 0.7020025924423743,
+          "mistake": 0.37852872487595474,
+          "moves": 0.360634573568921,
+          "time": 0.2963466359362269,
+          "termination": 0.8852385533590003
+        },
+        "counts": {
+          "outcome": 200118,
+          "mistake": 197703,
+          "moves": 200118,
+          "time": 200087,
+          "termination": 200118
+        },
+        "weighted_total": 1.1440361125925387,
+        "outcome_accuracy": 0.6489821005606692,
+        "outcome_support": {
+          "white_win": 98749,
+          "draw": 8646,
+          "black_win": 92723
+        },
+        "outcome_recall": {
+          "white_win": 0.7200579246372115,
+          "draw": 0.08003701133472126,
+          "black_win": 0.6263386646247425
+        }
+      },
+      "selection_value": 0.7020025924423743,
+      "seconds": 201.53653713897802
+    }
+  ],
+  "best_epoch": 10,
+  "best_val": 0.7020025924423743,
+  "best_val_metrics": {
+    "positions": 200118,
+    "losses": {
+      "outcome": 0.7020025924423743,
+      "mistake": 0.37852872487595474,
+      "moves": 0.360634573568921,
+      "time": 0.2963466359362269,
+      "termination": 0.8852385533590003
+    },
+    "counts": {
+      "outcome": 200118,
+      "mistake": 197703,
+      "moves": 200118,
+      "time": 200087,
+      "termination": 200118
+    },
+    "weighted_total": 1.1440361125925387,
+    "outcome_accuracy": 0.6489821005606692,
+    "outcome_support": {
+      "white_win": 98749,
+      "draw": 8646,
+      "black_win": 92723
+    },
+    "outcome_recall": {
+      "white_win": 0.7200579246372115,
+      "draw": 0.08003701133472126,
+      "black_win": 0.6263386646247425
+    }
+  },
+  "selection_criterion": "outcome",
+  "test": {
+    "positions": 199736,
+    "losses": {
+      "outcome": 0.6990190026098045,
+      "mistake": 0.3780621439403432,
+      "moves": 0.3599335674782722,
+      "time": 0.2973605288775551,
+      "termination": 0.8855558938476279
+    },
+    "counts": {
+      "outcome": 199736,
+      "mistake": 197435,
+      "moves": 199736,
+      "time": 199707,
+      "termination": 199736
+    },
+    "weighted_total": 1.1409291880536958,
+    "outcome_accuracy": 0.6493671646573477,
+    "outcome_support": {
+      "white_win": 99119,
+      "draw": 8578,
+      "black_win": 92039
+    },
+    "outcome_recall": {
+      "white_win": 0.7188833624229461,
+      "draw": 0.08032175332245278,
+      "black_win": 0.6275383261443519
+    }
+  },
+  "baseline_majority_acc": 0.49625005006608724,
+  "baseline_elo_acc": 0.5213782192494092,
+  "plot_paths": [
+    "ablations_large/board+skill+time_s0_loss.png",
+    "ablations_large/board+skill+time_s0_loss.svg"
+  ],
+  "dataset_manifest_sha256": "54f6ef8d321ba7b65566cf98bc3b3e681b1aa27e3314e694e8c8b02f784fd470",
+  "total_seconds": 2263.9705502330326,
+  "note": "Training normalization and validation selection only. Test was not used for selection. Seeded execution does not guarantee identical results across hardware."
+}
