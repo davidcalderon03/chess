@@ -428,11 +428,15 @@ def run_five_task(a):
     log(f"Checkpoint: {save}")
     log(f"History: {history_path}")
     log(f"Curves: {plot_paths[0]}")
-    # Exact legacy field set keeps ablate.py's fixed CSV schema compatible.
+    # The legacy fields (test_loss = outcome loss, ...) plus each other task's test loss and the
+    # weighted total, which ablate.py records so ablations cover all five tasks.
     recalls = test_metrics["outcome_recall"] if test_metrics else dict.fromkeys(OUTCOME_CLASSES)
     return {"features": a.features, "seed": a.seed, "params": params,
             "test_loss": test_metrics["losses"]["outcome"] if test_metrics else None,
             "test_acc": test_metrics["outcome_accuracy"] if test_metrics else None,
+            **{f"test_{task}_loss": test_metrics["losses"][task] if test_metrics else None
+               for task in ("mistake", "moves", "time", "termination")},
+            "test_total_loss": test_metrics["weighted_total"] if test_metrics else None,
             **{f"recall_{name}": recalls[name] for name in OUTCOME_CLASSES},
             "best_val_loss": best_metrics["losses"]["outcome"], "best_epoch": best_epoch,
             "baseline_majority_acc": majority_acc, "baseline_elo_acc": elo_acc,

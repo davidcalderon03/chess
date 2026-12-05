@@ -28,7 +28,14 @@ from dataset import parse_features
 DEFAULT_CONFIGS = ["board", "board+skill", "board+skill+time", "board+skill+time+history"]
 FIELDS = ["features", "seed", "params", "test_loss", "test_acc", "recall_white_win",
           "recall_draw", "recall_black_win", "best_val_loss", "best_epoch",
-          "baseline_majority_acc", "baseline_elo_acc", "epoch_train", "epoch_val"]
+          "baseline_majority_acc", "baseline_elo_acc", "epoch_train", "epoch_val",
+          "test_mistake_loss", "test_moves_loss", "test_time_loss", "test_termination_loss",
+          "test_total_loss"]
+# Test losses summarized per config. Five-task runs (--tasks all) fill every column; outcome-only
+# runs have only the result loss, and the other columns are left out of the summary.
+TASK_COLUMNS = [("test_loss", "Result"), ("test_mistake_loss", "Mistake"), ("test_moves_loss", "Length"),
+                ("test_time_loss", "Time"), ("test_termination_loss", "Ending"),
+                ("test_total_loss", "Weighted total")]
 
 
 def load_rows(path):
@@ -41,50 +48,74 @@ def load_rows(path):
 def append_row(path, row):
     new = not os.path.exists(path)
     with open(path, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
         if new:
             w.writeheader()
         w.writerow({k: json.dumps(v) if isinstance(v, list) else v for k, v in row.items()})
 
 
+def _values(rows, column):
+    return [float(r[column]) for r in rows if r.get(column) not in (None, "", "None")]
+
+
 def summarize(rows, configs):
-    """Mean and std over seeds per config, plus the loss change vs board-only and vs the previous config."""
+    """Mean and std over seeds per config for every test loss, plus the change in each loss
+    relative to board-only and to the previous config."""
     out = []
     for cfg in configs:
         rs = [r for r in rows if r["features"] == cfg]
         if not rs:
             continue
-        loss = np.array([float(r["test_loss"]) for r in rs])
-        acc = np.array([float(r["test_acc"]) for r in rs])
-        out.append({"features": cfg, "seeds": len(rs),
-                    "test_loss": loss.mean(), "test_loss_std": loss.std(ddof=1) if len(rs) > 1 else 0.0,
-                    "test_acc": acc.mean(), "test_acc_std": acc.std(ddof=1) if len(rs) > 1 else 0.0,
-                    "val_curve": np.mean([json.loads(r["epoch_val"]) for r in rs], axis=0)})
-    ref = next((s["test_loss"] for s in out if s["features"] == "board"), None)
+        s = {"features": cfg, "seeds": len(rs),
+             "val_curve": np.mean([json.loads(r["epoch_val"]) for r in rs], axis=0)}
+        for column in [c for c, _ in TASK_COLUMNS] + ["test_acc"]:
+            v = np.array(_values(rs, column))
+            s[column] = v.mean() if len(v) else None
+            s[column + "_std"] = v.std(ddof=1) if len(v) > 1 else 0.0
+        out.append(s)
+    board = next((s for s in out if s["features"] == "board"), None)
     for i, s in enumerate(out):
-        s["d_loss_vs_board"] = s["test_loss"] - ref if ref is not None else float("nan")
-        s["d_loss_vs_prev"] = s["test_loss"] - out[i - 1]["test_loss"] if i else float("nan")
+        for column, _ in TASK_COLUMNS:
+            ref, prev = (board or {}).get(column), out[i - 1].get(column) if i else None
+            s[f"d_{column}_vs_board"] = s[column] - ref if None not in (s[column], ref) else None
+            s[f"d_{column}_vs_prev"] = s[column] - prev if None not in (s[column], prev) else None
+    # legacy names for the result loss
+    for s in out:
+        s["test_loss_std"] = s.get("test_loss_std", 0.0)
+        s["d_loss_vs_board"], s["d_loss_vs_prev"] = s["d_test_loss_vs_board"], s["d_test_loss_vs_prev"]
     return out
 
 
+def _fmt(v, signed=False):
+    if v is None:
+        return "---"
+    return f"{v:+.4f}" if signed else f"{v:.4f}"
+
+
 def print_summary(summary):
-    print("\n=== ABLATION SUMMARY (test set, mean ± std over seeds) ===")
-    print(f"{'features':<28}{'seeds':>6}{'loss':>18}{'acc':>18}{'Δloss vs board':>16}{'Δloss vs prev':>15}")
+    columns = [(c, name) for c, name in TASK_COLUMNS if any(s[c] is not None for s in summary)]
+    print("\n=== ABLATION SUMMARY (test set, mean over seeds; lower is better) ===")
+    print(f"{'features':<28}{'seeds':>6}{'accuracy':>10}" + "".join(f"{name:>16}" for _, name in columns))
     for s in summary:
-        print(f"{s['features']:<28}{s['seeds']:>6}"
-              f"{s['test_loss']:>11.4f} ± {s['test_loss_std']:.4f}"
-              f"{s['test_acc']:>11.4f} ± {s['test_acc_std']:.4f}"
-              f"{s['d_loss_vs_board']:>+16.4f}{s['d_loss_vs_prev']:>+15.4f}")
+        acc = "---" if s["test_acc"] is None else f"{100 * s['test_acc']:.1f}%"
+        print(f"{s['features']:<28}{s['seeds']:>6}{acc:>10}" + "".join(f"{_fmt(s[c]):>16}" for c, _ in columns))
+    print("\nchange in test loss from the previous config (negative = the added input helped):")
+    for s in summary[1:]:
+        print(f"{s['features']:<34}" + "".join(f"{_fmt(s[f'd_{c}_vs_prev'], True):>16}" for c, _ in columns))
+    if any(s["seeds"] > 1 for s in summary):
+        print("seed std of the result loss: " + ", ".join(
+            f"{s['features']} {s['test_loss_std']:.4f}" for s in summary))
 
 
 def write_summary(summary, path):
-    keys = ["features", "seeds", "test_loss", "test_loss_std", "test_acc", "test_acc_std",
-            "d_loss_vs_board", "d_loss_vs_prev"]
+    keys = ["features", "seeds", "test_acc", "test_acc_std"]
+    for c, _ in TASK_COLUMNS:
+        keys += [c, c + "_std", f"d_{c}_vs_board", f"d_{c}_vs_prev"]
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(keys)
         for s in summary:
-            w.writerow([s[k] for k in keys])
+            w.writerow([s.get(k) for k in keys])
 
 
 def plot_summary(summary, path, show):
